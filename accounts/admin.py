@@ -14,7 +14,7 @@ from .usernames import validate_username
 User = get_user_model()
 
 
-class CanonicalUsernameFormMixin:
+class _CanonicalUsernameFormMixin:
     def clean_username(self):
         try:
             username = validate_username(self.cleaned_data['username'])
@@ -34,13 +34,13 @@ class CanonicalUsernameFormMixin:
         return normalize_name(self.cleaned_data['last_name'])
 
 
-class SafeUserCreationForm(CanonicalUsernameFormMixin, AdminUserCreationForm):
+class _SafeUserCreationForm(_CanonicalUsernameFormMixin, AdminUserCreationForm):
     class Meta(AdminUserCreationForm.Meta):
         model = User
         fields = ('username',)
 
 
-class SafeUserChangeForm(CanonicalUsernameFormMixin, UserChangeForm):
+class _SafeUserChangeForm(_CanonicalUsernameFormMixin, UserChangeForm):
     class Meta(UserChangeForm.Meta):
         model = User
         fields = '__all__'
@@ -74,8 +74,8 @@ class SafeGroupAdmin(BaseGroupAdmin):
 
 @admin.register(User)
 class SafeUserAdmin(BaseUserAdmin):
-    form = SafeUserChangeForm
-    add_form = SafeUserCreationForm
+    form = _SafeUserChangeForm
+    add_form = _SafeUserCreationForm
     fieldsets = (
         (None, {'fields': ('username', 'password')}),
         ('Personal info', {'fields': ('first_name', 'last_name')}),

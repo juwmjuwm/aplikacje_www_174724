@@ -1,23 +1,35 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Avg, Count, Max, Min
+from django.db.models import Avg, Count, Max, Min, Sum
 from django.db.models.deletion import ProtectedError
 from django.http import JsonResponse
+from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.filters import SearchFilter
+from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import lock_teacher_assignment
 from accounts.serializers import UserSerializer
 from timetable_planner.pagination import CollectionPagination
-from .models import Lesson, Room, StudentGroup, Subject, Timetable, ordered_lessons
+from .filters import LessonFilter, RoomFilter, StudentGroupFilter
+from .models import (
+    Lesson,
+    Room,
+    StudentGroup,
+    Subject,
+    Timetable,
+    lock_capacity_write,
+    ordered_lessons,
+)
 from .permissions import SchedulingPermission
 from .serializers import (
     LessonListSerializer,
     LessonReadSerializer,
+    LessonRescheduleSerializer,
     LessonWriteSerializer,
     RoomSerializer,
     SchedulingSummarySerializer,
@@ -26,6 +38,9 @@ from .serializers import (
     TimetableClearLessonsSerializer,
     TimetableLessonsSerializer,
     TimetableSerializer,
+    TimetableStatsSerializer,
+    find_lesson_conflicts,
+    save_with_model_validation,
 )
 
 
@@ -51,15 +66,18 @@ class TimetableViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = TimetableSerializer
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
-    filter_backends = [SearchFilter]
-    search_fields = ('name',)
+    filter_backends = [SearchFilter, OrderingFilter]
+    search_fields = ('name', 'description')
+    ordering_fields = ('name', 'pk')
 
     @extend_schema(
+        summary='List timetable lessons',
+        description='Returns all lessons belonging to the timetable ordered by weekday and start time.',
         responses={
             200: TimetableLessonsSerializer,
             401: OpenApiResponse(description='Authentication required.'),
             404: OpenApiResponse(description='Timetable not found.'),
-        }
+        },
     )
     @action(detail=True, methods=['get'])
     def lessons(self, request, pk=None):
@@ -74,19 +92,67 @@ class TimetableViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
         })
 
     @extend_schema(
+        summary='Get timetable analytics',
+        description='Computes ORM aggregations (Count, Sum, Avg) for lessons in the selected timetable.',
+        responses={
+            200: TimetableStatsSerializer,
+            401: OpenApiResponse(description='Authentication required.'),
+            404: OpenApiResponse(description='Timetable not found.'),
+        },
+    )
+    @action(detail=True, methods=['get'])
+    def stats(self, request, pk=None):
+        timetable = self.get_object()
+        metrics = timetable.lessons.aggregate(
+            lessons_count=Count('id'),
+            distinct_rooms_count=Count('room_id', distinct=True),
+            distinct_teachers_count=Count('teacher_id', distinct=True),
+            distinct_groups_count=Count('student_group_id', distinct=True),
+            total_student_seats=Sum('student_group__size'),
+            average_group_size=Avg('student_group__size'),
+            average_room_capacity=Avg('room__capacity'),
+        )
+        total_duration_minutes = sum(
+            (end_time.hour * 60 + end_time.minute) - (start_time.hour * 60 + start_time.minute)
+            for start_time, end_time in timetable.lessons.values_list('start_time', 'end_time')
+        )
+        avg_group_size = metrics['average_group_size']
+        avg_room_capacity = metrics['average_room_capacity']
+        return Response({
+            'id': timetable.pk,
+            'name': timetable.name,
+            'lessons_count': metrics['lessons_count'],
+            'distinct_rooms_count': metrics['distinct_rooms_count'],
+            'distinct_teachers_count': metrics['distinct_teachers_count'],
+            'distinct_groups_count': metrics['distinct_groups_count'],
+            'total_student_seats': metrics['total_student_seats'] or 0,
+            'total_duration_minutes': total_duration_minutes,
+            'average_group_size': round(avg_group_size, 2) if avg_group_size is not None else 0.0,
+            'average_room_capacity': round(avg_room_capacity, 2) if avg_room_capacity is not None else 0.0,
+        })
+
+    @extend_schema(
+        summary='Clear all timetable lessons',
+        description='Atomically locks the timetable and its lessons before deleting all scheduled lessons.',
         request=None,
         responses={
             200: TimetableClearLessonsSerializer,
             401: OpenApiResponse(description='Authentication required.'),
             403: OpenApiResponse(description='PLANNER or ADMIN role required.'),
             404: OpenApiResponse(description='Timetable not found.'),
-        }
+        },
     )
     @action(detail=True, methods=['post'], url_path='clear-lessons')
     def clear_lessons(self, request, pk=None):
         timetable = self.get_object()
         with transaction.atomic():
-            deleted_count, _ = timetable.lessons.all().delete()
+            locked_timetable = Timetable.objects.select_for_update().get(pk=timetable.pk)
+            lesson_ids = list(
+                Lesson.objects.select_for_update()
+                .filter(timetable=locked_timetable)
+                .values_list('pk', flat=True)
+            )
+            deleted_count, _ = Lesson.objects.filter(pk__in=lesson_ids).delete()
         return Response({
             'id': timetable.pk,
             'name': timetable.name,
@@ -99,8 +165,10 @@ class StudentGroupViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = StudentGroupSerializer
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
-    filter_backends = [SearchFilter]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = StudentGroupFilter
     search_fields = ('name',)
+    ordering_fields = ('name', 'size', 'pk')
 
 
 class SubjectViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
@@ -108,8 +176,9 @@ class SubjectViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = SubjectSerializer
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
-    filter_backends = [SearchFilter]
+    filter_backends = [SearchFilter, OrderingFilter]
     search_fields = ('name', 'description')
+    ordering_fields = ('name', 'pk')
 
 
 class RoomViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
@@ -117,8 +186,10 @@ class RoomViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = RoomSerializer
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
-    filter_backends = [SearchFilter]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = RoomFilter
     search_fields = ('name',)
+    ordering_fields = ('name', 'capacity', 'pk')
 
 
 class TeacherViewSet(viewsets.ReadOnlyModelViewSet):
@@ -132,8 +203,9 @@ class TeacherViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
-    filter_backends = [SearchFilter]
-    search_fields = ('first_name', 'last_name')
+    filter_backends = [SearchFilter, OrderingFilter]
+    search_fields = ('username', 'first_name', 'last_name')
+    ordering_fields = ('username', 'first_name', 'last_name', 'pk')
 
 
 @extend_schema_view(
@@ -153,6 +225,17 @@ class TeacherViewSet(viewsets.ReadOnlyModelViewSet):
 class LessonViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     permission_classes = [SchedulingPermission]
     pagination_class = CollectionPagination
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = LessonFilter
+    search_fields = (
+        'subject__name',
+        'room__name',
+        'student_group__name',
+        'teacher__username',
+        'teacher__first_name',
+        'teacher__last_name',
+    )
+    ordering_fields = ('weekday', 'start_time', 'end_time', 'pk')
 
     def get_queryset(self):
         return ordered_lessons(get_optimized_lesson_queryset())
@@ -162,6 +245,8 @@ class LessonViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
             return LessonListSerializer
         if self.action == 'retrieve':
             return LessonReadSerializer
+        if self.action == 'reschedule':
+            return LessonRescheduleSerializer
         return LessonWriteSerializer
 
     def create(self, request, *args, **kwargs):
@@ -180,19 +265,86 @@ class LessonViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
         refetched = get_optimized_lesson_queryset().get(pk=updated.pk)
         return Response(LessonReadSerializer(refetched).data)
 
+    @extend_schema(
+        summary='Reschedule a lesson',
+        description=(
+            'Transactionally moves a lesson to a new weekday/time slot and optional room '
+            'using row-level locks (select_for_update) to prevent concurrent booking conflicts.'
+        ),
+        request=LessonRescheduleSerializer,
+        responses={
+            200: LessonReadSerializer,
+            400: OpenApiResponse(description='Invalid time interval or insufficient room capacity.'),
+            401: OpenApiResponse(description='Authentication required.'),
+            403: OpenApiResponse(description='PLANNER or ADMIN role required.'),
+            404: OpenApiResponse(description='Lesson not found.'),
+            409: OpenApiResponse(description='Room, teacher, or student group conflict at target time.'),
+        },
+    )
+    @action(detail=True, methods=['post'], url_path='reschedule')
+    def reschedule(self, request, pk=None):
+        lesson_obj = self.get_object()
+        serializer = LessonRescheduleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            lesson = Lesson.objects.select_for_update().select_related(
+                'timetable', 'student_group', 'subject', 'teacher', 'room'
+            ).get(pk=lesson_obj.pk)
+            target_room_id = data['room'].pk if 'room' in data else lesson.room_id
+            target_room = Room.objects.select_for_update().get(pk=target_room_id)
+            student_group = StudentGroup.objects.select_for_update().get(pk=lesson.student_group_id)
+            lock_teacher_assignment(lesson.teacher_id)
+            lock_capacity_write(Room._meta.db_table, target_room.pk)
+            lock_capacity_write(StudentGroup._meta.db_table, student_group.pk)
+
+            if student_group.size > target_room.capacity:
+                return Response(
+                    {'room': ['Room capacity is smaller than the student group size.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            conflicts = find_lesson_conflicts(
+                data['weekday'],
+                data['start_time'],
+                data['end_time'],
+                target_room,
+                lesson.teacher,
+                student_group,
+                exclude_pk=lesson.pk,
+            )
+            if conflicts:
+                return Response(
+                    {field: [message] for field, message in conflicts.items()},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            lesson.weekday = data['weekday']
+            lesson.start_time = data['start_time']
+            lesson.end_time = data['end_time']
+            lesson.room = target_room
+            save_with_model_validation(lesson.save)
+
+        refetched = get_optimized_lesson_queryset().get(pk=lesson.pk)
+        return Response(LessonReadSerializer(refetched).data, status=status.HTTP_200_OK)
+
 
 class SchedulingSummaryAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
+        summary='Get global scheduling summary',
+        description='Returns aggregated counts and room capacity statistics across the system.',
         responses={
             200: SchedulingSummarySerializer,
             401: OpenApiResponse(description='Authentication required.'),
-        }
+        },
     )
     def get(self, request):
         room_stats = Room.objects.aggregate(
             rooms_count=Count('id'),
+            total_room_capacity=Sum('capacity'),
             min_room_capacity=Min('capacity'),
             max_room_capacity=Max('capacity'),
             average_room_capacity=Avg('capacity'),
@@ -207,6 +359,7 @@ class SchedulingSummaryAPIView(APIView):
             'teachers_count': get_user_model().objects.filter(groups__name='TEACHER').aggregate(
                 count=Count('id', distinct=True)
             )['count'],
+            'total_room_capacity': room_stats['total_room_capacity'] or 0,
             'min_room_capacity': room_stats['min_room_capacity'] or 0,
             'max_room_capacity': room_stats['max_room_capacity'] or 0,
             'average_room_capacity': round(avg_capacity, 2) if avg_capacity is not None else 0.0,

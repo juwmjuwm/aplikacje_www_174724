@@ -87,6 +87,43 @@ def save_with_model_validation(save, *args):
         raise
 
 
+def validate_operational_time(value, label):
+    if value < datetime.time(7, 0) or value > datetime.time(21, 0):
+        raise serializers.ValidationError(f"{label} must be within operational hours (07:00 to 21:00).")
+    return value
+
+
+def validate_lesson_interval(start_time, end_time, errors):
+    if start_time is None or end_time is None:
+        return
+    if end_time <= start_time:
+        errors['end_time'] = "End time must be later than start time."
+        return
+    duration = (end_time.hour * 60 + end_time.minute) - (start_time.hour * 60 + start_time.minute)
+    if duration < 30 or duration > 240:
+        errors['non_field_errors'] = "Lesson duration must be between 30 and 240 minutes."
+
+
+def find_lesson_conflicts(weekday, start_time, end_time, room, teacher, student_group, exclude_pk=None):
+    candidates = Lesson.objects.filter(
+        weekday=weekday,
+        start_time__lt=end_time,
+        end_time__gt=start_time,
+    )
+    if exclude_pk is not None:
+        candidates = candidates.exclude(pk=exclude_pk)
+
+    conflicts = {}
+    for resource, field, label in (
+        (room, 'room', 'Room'),
+        (teacher, 'teacher', 'Teacher'),
+        (student_group, 'student_group', 'Student group'),
+    ):
+        if resource is not None and candidates.filter(**{f"{field}_id": resource.pk}).exists():
+            conflicts[field] = f"{label} is already booked for this time."
+    return conflicts
+
+
 class LessonWriteSerializer(serializers.ModelSerializer):
     teacher = serializers.PrimaryKeyRelatedField(queryset=get_user_model().objects.filter(
         groups__name='TEACHER',
@@ -101,14 +138,10 @@ class LessonWriteSerializer(serializers.ModelSerializer):
         read_only_fields = ("id",)
 
     def validate_start_time(self, value):
-        if value < datetime.time(7, 0) or value > datetime.time(21, 0):
-            raise serializers.ValidationError("Start time must be within operational hours (07:00 to 21:00).")
-        return value
+        return validate_operational_time(value, "Start time")
 
     def validate_end_time(self, value):
-        if value < datetime.time(7, 0) or value > datetime.time(21, 0):
-            raise serializers.ValidationError("End time must be within operational hours (07:00 to 21:00).")
-        return value
+        return validate_operational_time(value, "End time")
 
     def validate(self, attrs):
         def get_field(name):
@@ -128,15 +161,7 @@ class LessonWriteSerializer(serializers.ModelSerializer):
         errors = {}
 
         # 1. Interval order and duration constraints
-        if start_time is not None and end_time is not None:
-            if end_time <= start_time:
-                errors['end_time'] = "End time must be later than start time."
-            else:
-                start_min = start_time.hour * 60 + start_time.minute
-                end_min = end_time.hour * 60 + end_time.minute
-                duration = end_min - start_min
-                if duration < 30 or duration > 240:
-                    errors['non_field_errors'] = "Lesson duration must be between 30 and 240 minutes."
+        validate_lesson_interval(start_time, end_time, errors)
 
         # 2. Capacity constraints
         if student_group is not None and room is not None:
@@ -151,21 +176,12 @@ class LessonWriteSerializer(serializers.ModelSerializer):
 
         # 4. Schedule collision detection (only if no interval error)
         if 'end_time' not in errors and weekday and start_time and end_time:
-            candidates = Lesson.objects.filter(
-                weekday=weekday,
-                start_time__lt=end_time,
-                end_time__gt=start_time,
+            exclude_pk = self.instance.pk if self.instance is not None else None
+            errors.update(
+                find_lesson_conflicts(
+                    weekday, start_time, end_time, room, teacher, student_group, exclude_pk=exclude_pk
+                )
             )
-            if self.instance is not None and self.instance.pk:
-                candidates = candidates.exclude(pk=self.instance.pk)
-
-            for resource, field, label in [
-                (room, 'room', 'Room'),
-                (teacher, 'teacher', 'Teacher'),
-                (student_group, 'student_group', 'Student group'),
-            ]:
-                if resource is not None and candidates.filter(**{f"{field}_id": resource.pk}).exists():
-                    errors[field] = f"{label} is already booked for this time."
 
         if errors:
             raise serializers.ValidationError(errors)
@@ -177,6 +193,28 @@ class LessonWriteSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         return save_with_model_validation(super().update, instance, validated_data)
+
+
+class LessonRescheduleSerializer(serializers.Serializer):
+    """Input payload for transactional lesson rescheduling."""
+
+    weekday = serializers.ChoiceField(choices=Lesson.Weekday.choices)
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    room = serializers.PrimaryKeyRelatedField(queryset=Room.objects.all(), required=False)
+
+    def validate_start_time(self, value):
+        return validate_operational_time(value, "Start time")
+
+    def validate_end_time(self, value):
+        return validate_operational_time(value, "End time")
+
+    def validate(self, attrs):
+        errors = {}
+        validate_lesson_interval(attrs.get('start_time'), attrs.get('end_time'), errors)
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 class LessonReadSerializer(serializers.ModelSerializer):
@@ -278,6 +316,19 @@ class TimetableClearLessonsSerializer(serializers.Serializer):
     deleted_lessons_count = serializers.IntegerField(read_only=True)
 
 
+class TimetableStatsSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    lessons_count = serializers.IntegerField(read_only=True)
+    distinct_rooms_count = serializers.IntegerField(read_only=True)
+    distinct_teachers_count = serializers.IntegerField(read_only=True)
+    distinct_groups_count = serializers.IntegerField(read_only=True)
+    total_student_seats = serializers.IntegerField(read_only=True)
+    total_duration_minutes = serializers.IntegerField(read_only=True)
+    average_group_size = serializers.FloatField(read_only=True)
+    average_room_capacity = serializers.FloatField(read_only=True)
+
+
 class SchedulingSummarySerializer(serializers.Serializer):
     timetables_count = serializers.IntegerField(read_only=True)
     lessons_count = serializers.IntegerField(read_only=True)
@@ -285,6 +336,7 @@ class SchedulingSummarySerializer(serializers.Serializer):
     subjects_count = serializers.IntegerField(read_only=True)
     rooms_count = serializers.IntegerField(read_only=True)
     teachers_count = serializers.IntegerField(read_only=True)
+    total_room_capacity = serializers.IntegerField(read_only=True)
     min_room_capacity = serializers.IntegerField(read_only=True)
     max_room_capacity = serializers.IntegerField(read_only=True)
     average_room_capacity = serializers.FloatField(read_only=True)
