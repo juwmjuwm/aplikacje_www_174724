@@ -12,7 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import lock_teacher_assignment
+from accounts.models import acquire_user_write_lock
 from accounts.serializers import UserSerializer
 from timetable_planner.pagination import CollectionPagination
 from .filters import LessonFilter, RoomFilter, StudentGroupFilter
@@ -22,7 +22,7 @@ from .models import (
     StudentGroup,
     Subject,
     Timetable,
-    lock_capacity_write,
+    acquire_capacity_write_lock,
     ordered_lessons,
 )
 from .permissions import SchedulingPermission
@@ -295,9 +295,9 @@ class LessonViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
             target_room_id = data['room'].pk if 'room' in data else lesson.room_id
             target_room = Room.objects.select_for_update().get(pk=target_room_id)
             student_group = StudentGroup.objects.select_for_update().get(pk=lesson.student_group_id)
-            lock_teacher_assignment(lesson.teacher_id)
-            lock_capacity_write(Room._meta.db_table, target_room.pk)
-            lock_capacity_write(StudentGroup._meta.db_table, student_group.pk)
+            acquire_user_write_lock(lesson.teacher_id)
+            acquire_capacity_write_lock(Room._meta.db_table, target_room.pk)
+            acquire_capacity_write_lock(StudentGroup._meta.db_table, student_group.pk)
 
             if student_group.size > target_room.capacity:
                 return Response(

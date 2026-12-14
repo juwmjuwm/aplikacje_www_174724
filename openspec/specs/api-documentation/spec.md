@@ -18,15 +18,15 @@ The system SHALL serve Swagger UI at `GET /api/docs/` and a generated OpenAPI 3.
 - **THEN** the response contains an OpenAPI document whose version is in the 3.0 series
 
 ### Requirement: Canonical API operation coverage
-The generated schema SHALL describe the supported `/api/` token, registration, account, timetable, lesson, student group, subject, teacher, and room operations. It SHALL show only supported HTTP methods and SHALL omit duplicate operations for the legacy `/timetables/` alias and unknown-route fallback.
+The generated schema SHALL describe the supported `/api/` token, registration, account, timetable, lesson, student group, subject, teacher, and room operations. It SHALL show only supported HTTP methods and SHALL omit the unknown-route fallback.
 
 #### Scenario: Inspect account and scheduling operations
 - **WHEN** a reader browses the schema
 - **THEN** the token and refresh endpoints, registration, password change, account role and profile actions, and supported scheduling resource methods are present under `/api/`
 
-#### Scenario: Avoid duplicate legacy routes
-- **WHEN** a reader browses the schema while the `/timetables/` alias remains routable
-- **THEN** no duplicate `/timetables/` operations or wildcard fallback operation appears in the schema
+#### Scenario: Exclude documentation and fallback routes
+- **WHEN** a reader browses the schema
+- **THEN** `/api/schema/`, `/api/docs/`, and the wildcard fallback operation do not appear in the schema
 
 ### Requirement: Accurate operation contracts
 The schema SHALL describe the actual request fields, response fields, status codes, pagination parameters, and search parameters of documented operations. It SHALL distinguish account profile updates, role updates, and password changes, and SHALL not present secret response fields or unsupported methods.

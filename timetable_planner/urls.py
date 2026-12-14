@@ -28,5 +28,4 @@ urlpatterns = [
 
     path('api/', include('accounts.urls')),
     path('api/', include('timetables.urls')),
-    path('timetables/', include('timetables.urls')),
 ]

@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from .models import lock_teacher_assignment
+from .models import acquire_user_write_lock
 from .names import normalize_name
 from .permissions import user_roles
 from .usernames import validate_username
@@ -96,6 +96,6 @@ class SafeUserAdmin(BaseUserAdmin):
     def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
         if request.method == 'POST' and object_id is not None:
             with transaction.atomic():
-                lock_teacher_assignment(object_id)
+                acquire_user_write_lock(object_id)
                 return super().changeform_view(request, object_id, form_url, extra_context)
         return super().changeform_view(request, object_id, form_url, extra_context)

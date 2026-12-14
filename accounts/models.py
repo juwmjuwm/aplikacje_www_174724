@@ -61,7 +61,7 @@ class User(AbstractUser):
         db_table = 'auth_user'
 
 
-def lock_teacher_assignment(user_id):
+def acquire_user_write_lock(user_id):
     """Acquire SQLite's writer lock before checking role or lesson assignment."""
     if user_id is not None and connection.vendor == 'sqlite':
         user_table = connection.ops.quote_name(get_user_model()._meta.db_table)

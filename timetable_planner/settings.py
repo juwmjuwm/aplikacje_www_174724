@@ -49,7 +49,7 @@ INSTALLED_APPS = [
     'drf_spectacular_sidecar',
 
     'accounts',
-    'timetables.apps.TimetablesConfig',
+    'timetables',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -73,7 +73,7 @@ REST_FRAMEWORK = {
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=10),
     'REFRESH_TOKEN_LIFETIME': timedelta(weeks=1),
 }
 
@@ -87,7 +87,6 @@ SPECTACULAR_SETTINGS = {
     'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
     'SWAGGER_UI_DIST': 'SIDECAR',
     'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
-    'PREPROCESSING_HOOKS': ['timetable_planner.schema.canonical_api_endpoints'],
 }
 
 MIDDLEWARE = [

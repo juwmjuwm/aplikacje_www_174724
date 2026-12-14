@@ -10,11 +10,6 @@ from rest_framework_simplejwt.tokens import AccessToken
 from .models import Lesson, Room, StudentGroup, Subject, Timetable
 
 
-def api_reverse(name, args=None):
-    """Resolve a scheduling route under the canonical /api/ prefix."""
-    return reverse(name, args=args).replace("/timetables/", "/api/", 1)
-
-
 class SchedulingAPITests(APITestCase):
     @classmethod
     def setUpTestData(cls):
@@ -54,7 +49,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("room-list"), {"name": "Lab", "capacity": 25}, format="json")
+        response = self.client.post(reverse("room-list"), {"name": "Lab", "capacity": 25}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -66,7 +61,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("studentgroup-list"), {"name": "Class A", "size": 20}, format="json")
+        response = self.client.post(reverse("studentgroup-list"), {"name": "Class A", "size": 20}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -78,7 +73,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("timetable-list"), {"name": "Autumn"}, format="json")
+        response = self.client.post(reverse("timetable-list"), {"name": "Autumn"}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -94,7 +89,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("room-detail", args=[room.pk]))
+        response = self.client.get(reverse("room-detail", args=[room.pk]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -106,7 +101,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("room-list"), {"size": 2, "page": 2})
+        response = self.client.get(reverse("room-list"), {"size": 2, "page": 2})
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -123,7 +118,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("room-list"), {"size": 0})
+        response = self.client.get(reverse("room-list"), {"size": 0})
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -136,7 +131,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("subject-list"), {"search": "biology"})
+        response = self.client.get(reverse("subject-list"), {"search": "biology"})
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -173,7 +168,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.post(api_reverse("room-list"), {"name": "Lab", "capacity": 25}, format="json")
+        response = self.client.post(reverse("room-list"), {"name": "Lab", "capacity": 25}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
@@ -185,7 +180,7 @@ class SchedulingAPITests(APITestCase):
         Room.objects.create(name="Lab", capacity=25)
 
         # When
-        response = self.client.get(api_reverse("room-list"))
+        response = self.client.get(reverse("room-list"))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
@@ -197,7 +192,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.patch(api_reverse("room-detail", args=[room.pk]), {"capacity": 30}, format="json")
+        response = self.client.patch(reverse("room-detail", args=[room.pk]), {"capacity": 30}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -209,7 +204,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.put(api_reverse("room-detail", args=[room.pk]), {"name": "Lecture", "capacity": 40}, format="json")
+        response = self.client.put(reverse("room-detail", args=[room.pk]), {"name": "Lecture", "capacity": 40}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -221,7 +216,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.delete(api_reverse("room-detail", args=[room.pk]))
+        response = self.client.delete(reverse("room-detail", args=[room.pk]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
@@ -233,7 +228,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("room-detail", args=[999]))
+        response = self.client.get(reverse("room-detail", args=[999]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
@@ -256,7 +251,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("lesson-list"), data, format="json")
+        response = self.client.post(reverse("lesson-list"), data, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -276,11 +271,11 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        created = self.client.post(api_reverse("lesson-list"), data, format="json")
+        created = self.client.post(reverse("lesson-list"), data, format="json")
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)
 
         # When
-        response = self.client.get(api_reverse("lesson-detail", args=[created.data["id"]]))
+        response = self.client.get(reverse("lesson-detail", args=[created.data["id"]]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -292,7 +287,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("lesson-list"), data, format="json")
+        response = self.client.post(reverse("lesson-list"), data, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -305,7 +300,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("lesson-list"), data, format="json")
+        response = self.client.post(reverse("lesson-list"), data, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -316,7 +311,7 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        first = self.client.post(api_reverse("lesson-list"), data, format="json")
+        first = self.client.post(reverse("lesson-list"), data, format="json")
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         other_group = StudentGroup.objects.create(name="Class B", size=20)
         other_teacher = get_user_model().objects.create_user("teacher2", "SecurePass1!", first_name="Tom", last_name="Tutor")
@@ -324,7 +319,7 @@ class SchedulingAPITests(APITestCase):
         data.update(student_group=other_group.pk, teacher=other_teacher.pk, start_time="09:30:00", end_time="10:30:00")
 
         # When
-        response = self.client.post(api_reverse("lesson-list"), data, format="json")
+        response = self.client.post(reverse("lesson-list"), data, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -335,10 +330,10 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        self.assertEqual(self.client.post(api_reverse("lesson-list"), data, format="json").status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.client.post(reverse("lesson-list"), data, format="json").status_code, status.HTTP_201_CREATED)
 
         # When
-        response = self.client.delete(api_reverse("room-detail", args=[data["room"]]))
+        response = self.client.delete(reverse("room-detail", args=[data["room"]]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
@@ -349,7 +344,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.planner)
 
         # When
-        response = self.client.post(api_reverse("timetable-list"), {"name": "Autumn", "owner": self.planner.pk}, format="json")
+        response = self.client.post(reverse("timetable-list"), {"name": "Autumn", "owner": self.planner.pk}, format="json")
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -367,7 +362,7 @@ class SchedulingAPITests(APITestCase):
 
         # When
         response = self.client.get(
-            api_reverse("room-list"),
+            reverse("room-list"),
             {"min_capacity": 20, "max_capacity": 40, "search": "Lab", "size": 1, "page": 2},
         )
 
@@ -412,7 +407,7 @@ class SchedulingAPITests(APITestCase):
 
         # When
         response = self.client.get(
-            api_reverse("lesson-list"),
+            reverse("lesson-list"),
             {
                 "start_time_from": "09:00:00",
                 "start_time_to": "12:00:00",
@@ -431,13 +426,13 @@ class SchedulingAPITests(APITestCase):
         data = self.make_lesson_data()
         new_room = Room.objects.create(name="202", capacity=35)
         self.authenticate(self.planner)
-        created = self.client.post(api_reverse("lesson-list"), data, format="json")
+        created = self.client.post(reverse("lesson-list"), data, format="json")
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)
         lesson_id = created.data["id"]
 
         # When
         response = self.client.post(
-            api_reverse("lesson-reschedule", args=[lesson_id]),
+            reverse("lesson-reschedule", args=[lesson_id]),
             {
                 "weekday": "WED",
                 "start_time": "11:00:00",
@@ -460,13 +455,13 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        first = self.client.post(api_reverse("lesson-list"), data, format="json")
+        first = self.client.post(reverse("lesson-list"), data, format="json")
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         other_group = StudentGroup.objects.create(name="Class B", size=15)
         other_teacher = get_user_model().objects.create_user("teacher3", "SecurePass1!", first_name="Tim", last_name="Bell")
         other_teacher.groups.add(Group.objects.get(name="TEACHER"))
         second = self.client.post(
-            api_reverse("lesson-list"),
+            reverse("lesson-list"),
             {
                 **data,
                 "student_group": other_group.pk,
@@ -481,7 +476,7 @@ class SchedulingAPITests(APITestCase):
 
         # When
         response = self.client.post(
-            api_reverse("lesson-reschedule", args=[second.data["id"]]),
+            reverse("lesson-reschedule", args=[second.data["id"]]),
             {
                 "weekday": "MON",
                 "start_time": "09:30:00",
@@ -501,12 +496,12 @@ class SchedulingAPITests(APITestCase):
         data = self.make_lesson_data()
         small_room = Room.objects.create(name="Tiny", capacity=10)
         self.authenticate(self.planner)
-        created = self.client.post(api_reverse("lesson-list"), data, format="json")
+        created = self.client.post(reverse("lesson-list"), data, format="json")
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)
 
         # When
         response = self.client.post(
-            api_reverse("lesson-reschedule", args=[created.data["id"]]),
+            reverse("lesson-reschedule", args=[created.data["id"]]),
             {
                 "weekday": "FRI",
                 "start_time": "10:00:00",
@@ -524,12 +519,12 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        created = self.client.post(api_reverse("lesson-list"), data, format="json")
+        created = self.client.post(reverse("lesson-list"), data, format="json")
         self.authenticate(self.viewer)
 
         # When
         response = self.client.post(
-            api_reverse("lesson-reschedule", args=[created.data["id"]]),
+            reverse("lesson-reschedule", args=[created.data["id"]]),
             {"weekday": "FRI", "start_time": "10:00:00", "end_time": "11:00:00"},
             format="json",
         )
@@ -541,12 +536,12 @@ class SchedulingAPITests(APITestCase):
         # Given
         data = self.make_lesson_data()
         self.authenticate(self.planner)
-        created = self.client.post(api_reverse("lesson-list"), data, format="json")
+        created = self.client.post(reverse("lesson-list"), data, format="json")
         self.client.credentials()
 
         # When
         response = self.client.post(
-            api_reverse("lesson-reschedule", args=[created.data["id"]]),
+            reverse("lesson-reschedule", args=[created.data["id"]]),
             {"weekday": "FRI", "start_time": "10:00:00", "end_time": "11:00:00"},
             format="json",
         )
@@ -586,7 +581,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        response = self.client.get(api_reverse("timetable-stats", args=[timetable.pk]))
+        response = self.client.get(reverse("timetable-stats", args=[timetable.pk]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -611,7 +606,7 @@ class SchedulingAPITests(APITestCase):
         data = self.make_lesson_data()
         other_timetable = Timetable.objects.create(name="Spring")
         self.authenticate(self.planner)
-        self.client.post(api_reverse("lesson-list"), data, format="json")
+        self.client.post(reverse("lesson-list"), data, format="json")
         Lesson.objects.create(
             timetable=other_timetable,
             student_group=StudentGroup.objects.get(pk=data["student_group"]),
@@ -624,7 +619,7 @@ class SchedulingAPITests(APITestCase):
         )
 
         # When
-        response = self.client.post(api_reverse("timetable-clear-lessons", args=[data["timetable"]]))
+        response = self.client.post(reverse("timetable-clear-lessons", args=[data["timetable"]]))
 
         # Then
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -639,7 +634,7 @@ class SchedulingAPITests(APITestCase):
         self.authenticate(self.viewer)
 
         # When
-        summary_response = self.client.get(api_reverse("scheduling-summary"))
+        summary_response = self.client.get(reverse("scheduling-summary"))
         docs_response = self.client.get("/api/docs/")
         schema_response = self.client.get("/api/schema/", HTTP_ACCEPT="application/json")
 

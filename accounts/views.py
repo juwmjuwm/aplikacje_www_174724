@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from timetable_planner.pagination import CollectionPagination
-from .models import lock_teacher_assignment
+from .models import acquire_user_write_lock
 from .permissions import IsAdmin, IsSelfOrAdmin, user_roles
 from .serializers import (
     PasswordChangeSerializer,
@@ -139,7 +139,7 @@ class UserViewSet(viewsets.ModelViewSet):
         pk = user.pk
         try:
             with transaction.atomic():
-                lock_teacher_assignment(pk)
+                acquire_user_write_lock(pk)
                 locked_user = User.objects.select_for_update().get(pk=pk)
                 if locked_user.is_superuser:
                     return Response({'detail': 'ADMIN accounts cannot be deleted.'}, status=status.HTTP_409_CONFLICT)
@@ -202,7 +202,7 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer = RoleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            lock_teacher_assignment(pk)
+            acquire_user_write_lock(pk)
             user = User.objects.select_for_update().get(pk=pk)
             if user.is_superuser:
                 return Response({'detail': 'ADMIN role cannot be changed.'}, status=status.HTTP_409_CONFLICT)
