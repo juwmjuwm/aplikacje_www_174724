@@ -160,21 +160,17 @@ class LessonWriteSerializer(serializers.ModelSerializer):
 
         errors = {}
 
-        # 1. Interval order and duration constraints
         validate_lesson_interval(start_time, end_time, errors)
 
-        # 2. Capacity constraints
         if student_group is not None and room is not None:
             if student_group.size > room.capacity:
                 errors['room'] = "Room capacity is smaller than the student group size."
 
-        # 3. Teacher role verification
         if teacher is not None:
             from .permissions import user_roles
             if 'TEACHER' not in user_roles(teacher):
                 errors['teacher'] = "Teacher must have the TEACHER role."
 
-        # 4. Schedule collision detection (only if no interval error)
         if 'end_time' not in errors and weekday and start_time and end_time:
             exclude_pk = self.instance.pk if self.instance is not None else None
             errors.update(

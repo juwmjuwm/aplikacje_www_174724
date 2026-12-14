@@ -22,7 +22,7 @@ from .models import (
     StudentGroup,
     Subject,
     Timetable,
-    acquire_capacity_write_lock,
+    acquire_write_lock,
     ordered_lessons,
 )
 from .permissions import SchedulingPermission
@@ -296,8 +296,8 @@ class LessonViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
             target_room = Room.objects.select_for_update().get(pk=target_room_id)
             student_group = StudentGroup.objects.select_for_update().get(pk=lesson.student_group_id)
             acquire_user_write_lock(lesson.teacher_id)
-            acquire_capacity_write_lock(Room._meta.db_table, target_room.pk)
-            acquire_capacity_write_lock(StudentGroup._meta.db_table, student_group.pk)
+            acquire_write_lock(Room._meta.db_table, target_room.pk)
+            acquire_write_lock(StudentGroup._meta.db_table, student_group.pk)
 
             if student_group.size > target_room.capacity:
                 return Response(

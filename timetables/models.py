@@ -40,7 +40,7 @@ class StudentGroup(models.Model):
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
-            acquire_capacity_write_lock(self._meta.db_table, self.pk)
+            acquire_write_lock(self._meta.db_table, self.pk)
             self.full_clean()
             return super().save(*args, **kwargs)
 
@@ -77,7 +77,7 @@ class Room(models.Model):
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
-            acquire_capacity_write_lock(self._meta.db_table, self.pk)
+            acquire_write_lock(self._meta.db_table, self.pk)
             self.full_clean()
             return super().save(*args, **kwargs)
 
@@ -143,7 +143,7 @@ class Lesson(models.Model):
     def save(self, *args, **kwargs):
         with transaction.atomic():
             acquire_user_write_lock(self.teacher_id)
-            acquire_capacity_write_lock(Room._meta.db_table, self.room_id)
+            acquire_write_lock(Room._meta.db_table, self.room_id)
             self.full_clean()
             return super().save(*args, **kwargs)
 
@@ -156,7 +156,7 @@ def ordered_lessons(queryset):
     )).order_by('_weekday_rank', 'start_time', 'pk')
 
 
-def acquire_capacity_write_lock(table, pk):
+def acquire_write_lock(table, pk):
     """Serialize SQLite validation with competing lesson, room and group writes."""
     if pk is not None and connection.vendor == 'sqlite':
         quoted_table = connection.ops.quote_name(table)
